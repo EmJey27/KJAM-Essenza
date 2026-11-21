@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cerebro Digital | KJAM ESSENZA</title>
+    <link rel="stylesheet" href="cerebro.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <!-- Barra superior flotante -->
+    <header class="topbar-cerebro">
+        <div class="marca-cerebro">
+            <span class="logo-texto">KJAM <strong>ESSENZA</strong></span>
+            <span class="badge-cerebro">CEREBRO DIGITAL</span>
+        </div>
+
+        <div class="buscador-cerebro">
+            <input type="text" id="buscar-nodo" placeholder="Buscar autor, idea o #etiqueta...">
+        </div>
+
+        <div class="acciones-topbar">
+            <button type="button" class="btn-nuevo-apunte-cerebro" onclick="abrirFormularioNuevoApunte()">+ Comentar</button>
+            <button type="button" class="btn-outline" onclick="recentrarVista()">Centrar</button>
+            <a href="foro.html" class="btn-gold">← Volver al Foro</a>
+        </div>
+    </header>
+
+    <!-- Lienzo a pantalla completa -->
+    <main class="viewport-cerebro">
+        <canvas id="canvas-cerebro"></canvas>
+        <div id="tooltip-cerebro" class="tooltip-cerebro" style="display: none;"></div>
+
+        <!-- Leyenda inferior izquierda -->
+        <div class="leyenda-cerebro">
+            <div><span class="dot dot-apunte"></span> Apunte / Comentario</div>
+            <div><span class="dot dot-tag"></span> Etiqueta (#Tema)</div>
+            <div><span class="dot dot-respuesta"></span> Respuesta</div>
+            <small>Rueda: Zoom · Arrastrar fondo: Mover · Clic en nodo: Leer y Responder</small>
+        </div>
+
+        <!-- Panel Inspector Lateral Derecho (estilo Obsidian) -->
+        <aside id="inspector-panel" class="inspector-panel">
+            <div class="inspector-header">
+                <span id="inspector-tipo" class="inspector-badge">APUNTE</span>
+                <button type="button" class="btn-cerrar" onclick="cerrarInspector()">✕</button>
+            </div>
+
+            <div id="inspector-contenido" class="inspector-contenido">
+                <!-- Se llena dinámicamente al hacer clic en un nodo -->
+            </div>
+        </aside>
+    </main>
+
+    <script src="cerebro.js"></script>
+</body>
+</html>
