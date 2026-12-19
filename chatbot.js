@@ -134,25 +134,35 @@
             scroll-behavior: smooth;
         }
 
+        .kjams-user-turn {
+            align-self: flex-end;
+            max-width: 88%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 0.28rem;
+        }
+
         .kjams-msg {
-            max-width: 86%;
             padding: 0.72rem 0.88rem;
             border-radius: 10px;
             font-size: 0.84rem;
             line-height: 1.5;
             word-wrap: break-word;
+            white-space: pre-wrap;
         }
 
         .kjams-msg.bot {
+            max-width: 86%;
             align-self: flex-start;
             background: #1a1a1a;
             color: #f0f0f0;
             border: 1px solid #2a2a2a;
             border-left: 3px solid #d4af37;
+            white-space: normal;
         }
 
         .kjams-msg.user {
-            align-self: flex-end;
             background: #d4af37;
             color: #080808;
             font-weight: 500;
@@ -161,6 +171,101 @@
         .kjams-msg.typing {
             color: #b8b8b8;
             font-style: italic;
+        }
+
+        /* Acciones Copiar / Editar en mensajes del usuario */
+        .kjams-msg-actions {
+            display: flex;
+            gap: 0.35rem;
+            opacity: 0.75;
+            transition: opacity 0.2s ease;
+        }
+
+        .kjams-user-turn:hover .kjams-msg-actions {
+            opacity: 1;
+        }
+
+        .kjams-action-btn {
+            background: #161616;
+            border: 1px solid #2e2e2e;
+            color: #b0b0b0;
+            font-size: 0.7rem;
+            padding: 0.18rem 0.48rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .kjams-action-btn:hover {
+            border-color: #d4af37;
+            color: #d4af37;
+        }
+
+        /* Modo edición inline */
+        .kjams-edit-box {
+            width: 100%;
+            min-width: 240px;
+            background: #181818;
+            border: 1px solid #d4af37;
+            border-radius: 10px;
+            padding: 0.55rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+
+        .kjams-edit-textarea {
+            width: 100%;
+            background: #0d0d0d;
+            border: 1px solid #333;
+            color: #f0f0f0;
+            border-radius: 6px;
+            padding: 0.48rem 0.6rem;
+            font-size: 0.83rem;
+            line-height: 1.4;
+            resize: vertical;
+            min-height: 62px;
+            outline: none;
+        }
+
+        .kjams-edit-textarea:focus {
+            border-color: #d4af37;
+        }
+
+        .kjams-edit-controls {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.4rem;
+        }
+
+        .kjams-btn-cancel {
+            background: transparent;
+            border: 1px solid #3a3a3a;
+            color: #bdbdbd;
+            padding: 0.28rem 0.65rem;
+            border-radius: 5px;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+
+        .kjams-btn-cancel:hover {
+            border-color: #777;
+            color: #fff;
+        }
+
+        .kjams-btn-save {
+            background: #d4af37;
+            border: none;
+            color: #080808;
+            font-weight: 700;
+            padding: 0.28rem 0.72rem;
+            border-radius: 5px;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+
+        .kjams-btn-save:hover {
+            background: #f2cf5b;
         }
 
         .kjams-link-btn {
@@ -313,7 +418,7 @@
     document.body.appendChild(root);
 
     // =========================================================
-    // 3. LÓGICA DE IA + CONTEXTO DE SUPABASE
+    // 3. LÓGICA DE IA + COPIAR / EDITAR + SUPABASE
     // =========================================================
     const toggleBtn = document.getElementById('kjams-toggle-btn');
     const closeBtn = document.getElementById('kjams-close-btn');
@@ -325,8 +430,9 @@
     const chipsContainer = document.getElementById('kjams-chips');
 
     let baseConocimiento = [];
-    let historialChat = [];
+    let turnos = []; // [{ userText, botText, userEl, botEl }]
     let yaSaludo = false;
+    let enviando = false;
 
     function escaparHtml(str) {
         return String(str || '')
@@ -338,13 +444,9 @@
 
     function formatearRespuestaIA(texto) {
         let limpio = escaparHtml(texto);
-        // Negritas **texto**
         limpio = limpio.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-        // Cursivas *texto*
         limpio = limpio.replace(/\*(.+?)\*/g, '<em>$1</em>');
-        // Hashtags resaltados en dorado
         limpio = limpio.replace(/(#[a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ]+)/g, '<span style="color:#f2cf5b;font-weight:600;">$1</span>');
-        // Saltos de línea
         limpio = limpio.replace(/\n/g, '<br>');
         return limpio;
     }
@@ -352,7 +454,7 @@
     async function sincronizarConocimiento() {
         if (!SUPABASE_URL.startsWith('http')) return;
         try {
-            const resp = await fetch(`${SUPABASE_URL}/rest/v1/COMENTARIO?select=nombre,mensaje,etiquetas,created_at&order=created_at.desc&limit=25`, {
+            const resp = await fetch(`${SUPABASE_URL}/rest/v1/COMENTARIO?select=nombre,mensaje,etiquetas,created_at&order=created_at.desc&limit=50`, {
                 headers: {
                     apikey: SUPABASE_KEY,
                     Authorization: `Bearer ${SUPABASE_KEY}`
@@ -377,13 +479,116 @@
             .join('\n');
     }
 
-    function agregarMensaje(htmlContenido, remitente = 'bot', esTyping = false) {
+    function obtenerHistorialParaAPI() {
+        const historial = [];
+        turnos.forEach(t => {
+            historial.push({ role: 'user', text: t.userText });
+            if (t.botText) historial.push({ role: 'model', text: t.botText });
+        });
+        return historial;
+    }
+
+    function crearMensajeBot(htmlContenido, esTyping = false) {
         const div = document.createElement('div');
-        div.className = `kjams-msg ${remitente}${esTyping ? ' typing' : ''}`;
+        div.className = `kjams-msg bot${esTyping ? ' typing' : ''}`;
         div.innerHTML = htmlContenido;
         messagesBox.appendChild(div);
         messagesBox.scrollTop = messagesBox.scrollHeight;
         return div;
+    }
+
+    function renderizarBurbujaUsuario(turno) {
+        turno.userEl.innerHTML = '';
+
+        const burbuja = document.createElement('div');
+        burbuja.className = 'kjams-msg user';
+        burbuja.textContent = turno.userText;
+
+        const acciones = document.createElement('div');
+        acciones.className = 'kjams-msg-actions';
+
+        const btnCopiar = document.createElement('button');
+        btnCopiar.type = 'button';
+        btnCopiar.className = 'kjams-action-btn';
+        btnCopiar.textContent = '📋 Copiar';
+        btnCopiar.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(turno.userText);
+                btnCopiar.textContent = '✓ Copiado';
+                setTimeout(() => { btnCopiar.textContent = '📋 Copiar'; }, 1500);
+            } catch {
+                btnCopiar.textContent = 'Error al copiar';
+                setTimeout(() => { btnCopiar.textContent = '📋 Copiar'; }, 1500);
+            }
+        });
+
+        const btnEditar = document.createElement('button');
+        btnEditar.type = 'button';
+        btnEditar.className = 'kjams-action-btn';
+        btnEditar.textContent = '✏️ Editar';
+        btnEditar.addEventListener('click', () => {
+            if (enviando) return;
+            activarEdicionInline(turno);
+        });
+
+        acciones.appendChild(btnCopiar);
+        acciones.appendChild(btnEditar);
+        turno.userEl.appendChild(burbuja);
+        turno.userEl.appendChild(acciones);
+    }
+
+    function activarEdicionInline(turno) {
+        turno.userEl.innerHTML = '';
+
+        const box = document.createElement('div');
+        box.className = 'kjams-edit-box';
+
+        const textarea = document.createElement('textarea');
+        textarea.className = 'kjams-edit-textarea';
+        textarea.value = turno.userText;
+
+        const controls = document.createElement('div');
+        controls.className = 'kjams-edit-controls';
+
+        const btnCancelar = document.createElement('button');
+        btnCancelar.type = 'button';
+        btnCancelar.className = 'kjams-btn-cancel';
+        btnCancelar.textContent = 'Cancelar';
+        btnCancelar.addEventListener('click', () => {
+            renderizarBurbujaUsuario(turno);
+        });
+
+        const btnGuardar = document.createElement('button');
+        btnGuardar.type = 'button';
+        btnGuardar.className = 'kjams-btn-save';
+        btnGuardar.textContent = 'Guardar y enviar';
+        btnGuardar.addEventListener('click', () => {
+            const nuevoTexto = textarea.value.trim();
+            if (!nuevoTexto) return;
+            if (nuevoTexto === turno.userText) {
+                renderizarBurbujaUsuario(turno);
+                return;
+            }
+            regenerarDesdeTurno(turno, nuevoTexto);
+        });
+
+        textarea.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                btnGuardar.click();
+            } else if (e.key === 'Escape') {
+                btnCancelar.click();
+            }
+        });
+
+        controls.appendChild(btnCancelar);
+        controls.appendChild(btnGuardar);
+        box.appendChild(textarea);
+        box.appendChild(controls);
+        turno.userEl.appendChild(box);
+
+        textarea.focus();
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
     }
 
     async function consultarIA(preguntaUsuario) {
@@ -395,7 +600,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 mensaje: preguntaUsuario,
-                historial: historialChat,
+                historial: obtenerHistorialParaAPI(),
                 conocimientoComunidad
             })
         });
@@ -407,44 +612,109 @@
         return data.respuesta;
     }
 
-    async function manejarEnvio(texto) {
-        const limpio = texto.trim();
-        if (!limpio) return;
+    function construirHtmlRespuestaBot(respuestaIA) {
+        return `
+            ${formatearRespuestaIA(respuestaIA)}
+            <div style="margin-top:6px;">
+                <a href="foro.html" class="kjams-link-btn">💬 Foro</a>
+                <a href="cerebro.html" class="kjams-link-btn">🧠 Cerebro Digital</a>
+            </div>
+        `;
+    }
 
-        agregarMensaje(escaparHtml(limpio), 'user');
-        chatInput.value = '';
+    function construirHtmlError(err) {
+        const esLocalSinApi = window.location.port === '5500' || window.location.protocol === 'file:';
+        return esLocalSinApi
+            ? 'Estás en Live Server local, donde <code>/api/chat</code> aún no corre. Súbelo a <strong>Vercel</strong> o ejecuta <code>npx vercel dev</code> para probar la IA en vivo.'
+            : `Hubo un inconveniente al conectar con la IA: <em>${escaparHtml(err.message)}</em>.`;
+    }
+
+    async function regenerarDesdeTurno(turnoEditado, nuevoTexto) {
+        const idx = turnos.indexOf(turnoEditado);
+        if (idx === -1 || enviando) return;
+
+        // Eliminar del DOM la respuesta anterior de este turno y todos los turnos siguientes
+        if (turnoEditado.botEl) turnoEditado.botEl.remove();
+        for (let i = idx + 1; i < turnos.length; i++) {
+            if (turnos[i].userEl) turnos[i].userEl.remove();
+            if (turnos[i].botEl) turnos[i].botEl.remove();
+        }
+
+        // Recortar historial hasta justo antes del turno editado
+        turnos = turnos.slice(0, idx);
+
+        turnoEditado.userText = nuevoTexto;
+        turnoEditado.botText = '';
+        turnoEditado.botEl = null;
+        renderizarBurbujaUsuario(turnoEditado);
+
+        enviando = true;
         chatInput.disabled = true;
         sendBtn.disabled = true;
 
-        const nodoPensando = agregarMensaje('🤖KJAMSencia está analizando tu consulta...', 'bot', true);
+        const nodoPensando = crearMensajeBot('🤖KJAMSencia está reevaluando tu consulta...', true);
+
+        try {
+            const respuestaIA = await consultarIA(nuevoTexto);
+            nodoPensando.remove();
+
+            const botEl = crearMensajeBot(construirHtmlRespuestaBot(respuestaIA));
+            turnoEditado.botText = respuestaIA;
+            turnoEditado.botEl = botEl;
+            turnos.push(turnoEditado);
+        } catch (err) {
+            nodoPensando.remove();
+            const botEl = crearMensajeBot(construirHtmlError(err));
+            turnoEditado.botEl = botEl;
+            turnos.push(turnoEditado);
+        } finally {
+            enviando = false;
+            chatInput.disabled = false;
+            sendBtn.disabled = false;
+            chatInput.focus();
+        }
+    }
+
+    async function manejarEnvio(texto) {
+        const limpio = texto.trim();
+        if (!limpio || enviando) return;
+
+        const userWrapper = document.createElement('div');
+        userWrapper.className = 'kjams-user-turn';
+
+        const nuevoTurno = {
+            userText: limpio,
+            botText: '',
+            userEl: userWrapper,
+            botEl: null
+        };
+
+        renderizarBurbujaUsuario(nuevoTurno);
+        messagesBox.appendChild(userWrapper);
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+
+        chatInput.value = '';
+        enviando = true;
+        chatInput.disabled = true;
+        sendBtn.disabled = true;
+
+        const nodoPensando = crearMensajeBot('🤖KJAMSencia está analizando tu consulta...', true);
 
         try {
             const respuestaIA = await consultarIA(limpio);
             nodoPensando.remove();
 
-            const htmlFinal = `
-                ${formatearRespuestaIA(respuestaIA)}
-                <div style="margin-top:6px;">
-                    <a href="foro.html" class="kjams-link-btn">💬 Foro</a>
-                    <a href="cerebro.html" class="kjams-link-btn">🧠 Cerebro Digital</a>
-                </div>
-            `;
-            agregarMensaje(htmlFinal, 'bot');
-
-            historialChat.push({ role: 'user', text: limpio });
-            historialChat.push({ role: 'model', text: respuestaIA });
+            const botEl = crearMensajeBot(construirHtmlRespuestaBot(respuestaIA));
+            nuevoTurno.botText = respuestaIA;
+            nuevoTurno.botEl = botEl;
+            turnos.push(nuevoTurno);
         } catch (err) {
             nodoPensando.remove();
-            console.error('Error KJAMSencia IA:', err);
-
-            // Aviso claro si se prueba en Live Server local (sin serverless /api/chat)
-            const esLocalSinApi = window.location.port === '5500' || window.location.protocol === 'file:';
-            const detalle = esLocalSinApi
-                ? 'Estás en Live Server local, donde <code>/api/chat</code> aún no corre. Súbelo a <strong>Vercel</strong> (con <code>GEMINI_API_KEY</code> configurada) o ejecuta <code>vercel dev</code> para probar la IA en vivo.'
-                : `Hubo un inconveniente al conectar con la IA: <em>${escaparHtml(err.message)}</em>.`;
-
-            agregarMensaje(detalle, 'bot');
+            const botEl = crearMensajeBot(construirHtmlError(err));
+            nuevoTurno.botEl = botEl;
+            turnos.push(nuevoTurno);
         } finally {
+            enviando = false;
             chatInput.disabled = false;
             sendBtn.disabled = false;
             chatInput.focus();
@@ -458,9 +728,8 @@
             if (!yaSaludo) {
                 yaSaludo = true;
                 await sincronizarConocimiento();
-                agregarMensaje(
-                    `¡Hola! Soy <strong>🤖KJAMSencia</strong>, impulsado por IA.<br>Pregúntame cualquier duda sobre perfumes, notas olfativas o sobre los <strong>${baseConocimiento.length}</strong> apuntes de nuestra comunidad.`,
-                    'bot'
+                crearMensajeBot(
+                    `¡Hola! Soy tu agente favorito <strong>🤖KJAMSencia</strong>, impulsado por IA.<br>Pregúntame cualquier duda sobre perfumes, notas olfativas o sobre los apuntes de nuestra comunidad.`
                 );
             }
         }
